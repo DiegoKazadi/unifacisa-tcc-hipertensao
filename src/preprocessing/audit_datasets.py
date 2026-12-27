@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -26,23 +27,24 @@ def sha256(path: Path) -> str:
 
 
 def read_arff(path: Path):
-    relation = ""
-    attributes = []
-    rows = []
+    relation, attributes, rows = "", [], []
     in_data = False
     with path.open(encoding="utf-8-sig", errors="replace") as stream:
         for raw_line in stream:
             line = raw_line.strip()
             if not line or line.startswith("%"):
                 continue
-            low = line.lower()
-            if not in_data and low.startswith("@relation"):
+            if not in_data and line.lower().startswith("@relation"):
                 relation = line[len("@relation"):].strip()
-            elif not in_data and low.startswith("@attribute"):
-                parts = line.split(None, 2)
-                if len(parts) >= 3:
-                    attributes.append((parts[1].strip("'\\""), parts[2].strip()))
-            elif low == "@data":
+            elif not in_data and line.lower().startswith("@attribute"):
+                match = re.match(
+                    r"""@attribute\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s+(.*)""",
+                    line, flags=re.IGNORECASE,
+                )
+                if match:
+                    name = next(group for group in match.groups()[:3] if group is not None)
+                    attributes.append((name, match.group(4).strip()))
+            elif line.lower() == "@data":
                 in_data = True
             elif in_data and not line.startswith("@"):
                 rows.append(next(csv.reader([line], skipinitialspace=True)))
@@ -54,7 +56,7 @@ def read_csv(path: Path):
         sample = stream.read(8192)
         stream.seek(0)
         try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t")
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
         except csv.Error:
             dialect = csv.excel
         reader = csv.reader(stream, dialect)
@@ -67,12 +69,10 @@ def audit_file(path: Path):
     if path.suffix.lower() == ".arff":
         relation, attrs, rows = read_arff(path)
         columns = [name for name, _ in attrs]
-        types = {name: kind for name, kind in attrs}
         delimiter = ","
     elif path.suffix.lower() == ".csv":
         columns, rows, delimiter = read_csv(path)
         relation = ""
-        types = {}
     else:
         return None
 
@@ -127,7 +127,7 @@ def write_csv(path: Path, rows, fields):
 
 
 def main():
-    summaries, missing_rows, class_rows = [], [], []
+    summaries, missing_rows, class_rows, columns_by_file = [], [], [], {}
     for path in sorted(RAW.rglob("*")):
         if not path.is_file():
             continue
@@ -138,6 +138,7 @@ def main():
         summaries.append({key: value for key, value in summary.items() if key != "colunas"})
         missing_rows.extend(missing)
         class_rows.extend(classes)
+        columns_by_file[summary["arquivo"]] = summary["colunas"]
 
     write_csv(OUT / "data_quality_summary.csv", summaries, [
         "arquivo", "sha256", "formato", "relacao", "instancias", "atributos",
@@ -150,14 +151,9 @@ def main():
     write_csv(OUT / "class_distributions.csv", class_rows, [
         "arquivo", "atributo", "valor", "quantidade", "percentual",
     ])
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "data_quality_columns.json").write_text(
-        json.dumps(
-            {item["arquivo"]: item["colunas"] for item in [
-                audit_file(path)[0] for path in sorted(RAW.rglob("*"))
-                if path.is_file() and path.suffix.lower() in {".csv", ".arff"}
-            ]},
-            ensure_ascii=False, indent=2,
-        ) + "\\n",
+        json.dumps(columns_by_file, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(f"Arquivos tabulares auditados: {len(summaries)}")
