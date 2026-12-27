@@ -1,10 +1,19 @@
 # Dados
 
-`raw/` contém cópias dos arquivos recebidos. Não editar nem sobrescrever esses originais.
+- `raw/`: cópias dos arquivos recebidos; nunca editar nem sobrescrever.
+- `processed/`: derivados de `raw/`, sempre com transformação documentada.
+- `processed/README.md`: regras e estado do tratamento.
 
-- `raw/cleveland/`: arquivos identificados como Cleveland Heart Disease.
-- `raw/framingham/`: arquivos identificados como Framingham.
-- `raw/other/`: reservado para outros arquivos.
-- `processed/`: somente dados derivados, com transformações documentadas.
+## Auditoria
 
-Antes de modelar, confirmar o significado do alvo e a licença/origem de cada arquivo.
+Execute na raiz do repositório:
+
+```bash
+python src/preprocessing/audit_datasets.py
+```
+
+Os relatórios de estrutura, ausências, distribuição das classes e hashes são gravados em `results/tables/`.
+
+## Regra de integridade
+
+Não imputar, excluir, normalizar, discretizar ou codificar atributos antes de documentar a justificativa metodológica e confirmar a base e o alvo do experimento histórico.
